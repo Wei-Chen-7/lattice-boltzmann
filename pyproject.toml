@@ -7,7 +7,7 @@ name = "lbm-d2q9"
 version = "0.1.0"
 description = "A small, vectorised 2-D Lattice Boltzmann (D2Q9, BGK) fluid solver in NumPy."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { file = "LICENSE" }
 authors = [{ name = "Wei Chen" }]
 keywords = ["lattice-boltzmann", "cfd", "fluid-dynamics", "d2q9", "numpy"]

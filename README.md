@@ -154,7 +154,7 @@ pip install -r requirements.txt      # numpy, matplotlib, pillow, pytest
 # or:  pip install -e .
 ```
 
-Python 3.9+.
+Python 3.10+.
 
 ## Running the examples
 
