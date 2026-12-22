@@ -75,10 +75,10 @@ Navier–Stokes stress tensor; these moment relations are checked directly in
 
 ### Boundary conditions
 
-- **No-slip walls / obstacle** — halfway *bounce-back*: populations that would
-  stream into a solid node are reflected, placing the wall half a lattice
-  spacing outside the last fluid node. Used for both the channel walls and the
-  immersed cylinder.
+- **No-slip walls / obstacle** — full-way *bounce-back*: populations that stream
+  into a solid node are reversed there and return on the next step, placing the
+  wall half a lattice spacing outside the last fluid node. Used for both the
+  channel walls and the immersed cylinder.
 - **Inlet** — a Zou/He velocity boundary that prescribes the inflow velocity and
   reconstructs the unknown incoming populations.
 - **Outlet** — a zero-gradient (Neumann) outflow on the right wall.
@@ -136,8 +136,8 @@ the finite channel width (here `D/H ≈ 0.13`) mildly confines the flow and nudg
 
 The force on the cylinder is computed by the **momentum-exchange method** from
 the post-collision populations, validated against a control-volume momentum
-balance (agreement to ~0.2 %; `Cd ≈ 2.5` for steady flow at `Re = 20`). During
-shedding the lift coefficient oscillates at the shedding frequency (amplitude
+balance (agreement to ~0.2 %; `Cd ≈ 2.7` for the steady `Re = 20` case in
+`tests/test_solver.py`). During shedding the lift coefficient oscillates at the shedding frequency (amplitude
 `Cl ≈ 0.29` here) while the drag oscillates about its mean at *twice* that
 frequency — the classic signature of alternating vortices:
 

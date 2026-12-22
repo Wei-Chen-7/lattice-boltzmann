@@ -65,7 +65,7 @@ def poiseuille_profile(ny, force, nu, rho=1.0):
     """Analytic plane-Poiseuille velocity profile for the channel set-up.
 
     The solver marks the top and bottom rows (``j = 0`` and ``j = ny-1``) as
-    solid.  Halfway bounce-back places the no-slip walls half a lattice spacing
+    solid.  Full-way bounce-back places the no-slip walls half a lattice spacing
     beyond the last fluid node, so the effective channel height is ``H = ny - 2``
     and fluid node ``j`` sits at ``y = j - 0.5`` measured from the bottom wall.
 
