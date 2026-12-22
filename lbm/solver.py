@@ -8,12 +8,12 @@ where ``omega = 1 / tau`` is the relaxation rate, ``f_i^eq`` is the discrete
 Maxwell-Boltzmann equilibrium and ``S_i`` is an optional Guo body-force term.
 
 The implementation is fully vectorised: collision is an array expression and
-streaming is nine ``np.roll`` shifts (one per discrete velocity).  There are no
-per-cell Python loops in the hot path.
+streaming is one periodic shift per discrete velocity, done with slice copies.
+There are no per-cell Python loops in the hot path.
 
 Boundary conditions
 --------------------
-* ``solid`` mask     -- halfway bounce-back, used for the channel walls and the
+* ``solid`` mask     -- full-way bounce-back, used for the channel walls and the
                         immersed obstacle (no-slip).
 * ``inlet_outlet``   -- a Zou/He velocity inlet on the left wall and a
                         zero-gradient (Neumann) outflow on the right wall.  When
@@ -26,6 +26,24 @@ import numpy as np
 from .lattice import (
     C, CX, CY, W, OPP, LEFT, RIGHT, CENTER_X, CS2, NQ, equilibrium,
 )
+
+# (cx, cy) as rows of floats, so that ``_C_ROWS @ f`` is the momentum.
+_C_ROWS = C.T.astype(float)
+
+# (destination, source) slices of a periodic shift by c along one axis.
+_SHIFT = {
+    0: ((slice(None), slice(None)),),
+    1: ((slice(1, None), slice(None, -1)), (slice(0, 1), slice(-1, None))),
+    -1: ((slice(None, -1), slice(1, None)), (slice(-1, None), slice(0, 1))),
+}
+
+# The same for all nine directions: ``new[dst] = old[src]`` streams one block.
+_STREAM = [
+    ((i, dst_x, dst_y), (i, src_x, src_y))
+    for i in range(NQ)
+    for dst_x, src_x in _SHIFT[int(CX[i])]
+    for dst_y, src_y in _SHIFT[int(CY[i])]
+]
 
 
 class LatticeBoltzmann:
@@ -114,11 +132,18 @@ class LatticeBoltzmann:
 
         The half-force correction of the Guo scheme is included so that ``u`` is
         the physical fluid velocity.
+
+        With an inlet/outlet, the populations entering through the first and
+        last columns are only filled in during :meth:`step`, so between steps
+        the values in those two columns are not meaningful.  The ``(rho, u)``
+        returned by :meth:`step` are correct everywhere.
         """
-        rho = self.f.sum(axis=0)
-        u = np.einsum("qd,qxy->dxy", C, self.f) / rho
+        f = self.f
+        rho = f.sum(axis=0)
+        u = (_C_ROWS @ f.reshape(NQ, -1)).reshape(2, self.nx, self.ny)
         if self.has_force:
-            u += 0.5 * self.force[:, None, None] / rho[None]
+            u += 0.5 * self.force[:, None, None]
+        u /= rho
         return rho, u
 
     # ------------------------------------------------------------------ #
@@ -127,15 +152,16 @@ class LatticeBoltzmann:
     def _guo_source(self, u):
         """Guo (2002) body-force source term S_i, shape (9, nx, ny)."""
         F = self.force
-        cu = np.einsum("qd,dxy->qxy", C, u)            # c_i . u
-        # term_d = (c_i - u)/cs^2 + (c_i.u) c_i / cs^4
-        term = (
-            (C[:, :, None, None] - u[None]) / CS2
-            + (cu[:, None] * C[:, :, None, None]) / CS2 ** 2
-        )                                              # (9, 2, nx, ny)
-        s_dot_f = np.einsum("qdxy,d->qxy", term, F)
+        c_dot_f = (F @ _C_ROWS)[:, None, None]
+        u_dot_f = F[0] * u[0] + F[1] * u[1]
+        # S_i ~ F . [ (c_i - u)/cs^2 + (c_i.u) c_i / cs^4 ]
+        s = (_C_ROWS.T @ u.reshape(2, -1)).reshape(NQ, self.nx, self.ny)
+        s *= c_dot_f / CS2 ** 2
+        s += c_dot_f / CS2
+        s -= u_dot_f / CS2
         prefactor = 1.0 - 0.5 * self.omega             # (1 - 1/(2 tau))
-        return prefactor * W[:, None, None] * s_dot_f
+        s *= prefactor * W[:, None, None]
+        return s
 
     # ------------------------------------------------------------------ #
     # One time step
@@ -153,10 +179,7 @@ class LatticeBoltzmann:
             f[LEFT, -1, :] = f[LEFT, -2, :]
 
         # 2. Macroscopic moments (with half-force correction).
-        rho = f.sum(axis=0)
-        u = np.einsum("qd,qxy->dxy", C, f) / rho
-        if self.has_force:
-            u += 0.5 * self.force[:, None, None] / rho[None]
+        rho, u = self.macroscopic()
 
         # 3. Inlet: prescribe velocity, recover density from Zou/He.
         if self.inlet_outlet:
@@ -175,8 +198,11 @@ class LatticeBoltzmann:
                 feq[RIGHT, 0, :] + f[OPP[RIGHT], 0, :] - feq[OPP[RIGHT], 0, :]
             )
 
-        # 6. BGK collision (+ Guo forcing).
-        fout = f - self.omega * (f - feq)
+        # 6. BGK collision (+ Guo forcing): fout = f - omega * (f - feq), reusing
+        #    the memory of feq, which is not needed any more.
+        fout = np.subtract(f, feq, out=feq)
+        fout *= self.omega
+        np.subtract(f, fout, out=fout)
         if self.has_force:
             fout += self._guo_source(u)
 
@@ -191,14 +217,15 @@ class LatticeBoltzmann:
                 fy += 2.0 * CY[i] * amount
             self.force_on_solid = np.array([fx, fy])
 
-            for i in range(NQ):
-                fout[i, self.solid] = f[OPP[i], self.solid]
+            nodes = np.flatnonzero(self.solid)
+            fout.reshape(NQ, -1)[:, nodes] = f.reshape(NQ, -1)[:, nodes][OPP]
 
         # 8. Streaming: shift each population along its velocity.
-        for i in range(NQ):
-            fout[i] = np.roll(fout[i], (CX[i], CY[i]), axis=(0, 1))
+        fnew = np.empty_like(fout)
+        for dst, src in _STREAM:
+            fnew[dst] = fout[src]
 
-        self.f = fout
+        self.f = fnew
         self.time += 1
         return rho, u
 

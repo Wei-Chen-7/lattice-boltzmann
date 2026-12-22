@@ -76,9 +76,28 @@ def equilibrium(rho, u):
     feq : ndarray, shape (9, nx, ny)
         Equilibrium populations.
     """
-    cu = np.einsum("qd,dxy->qxy", C, u)        # c_i . u
-    usqr = u[0] ** 2 + u[1] ** 2               # |u|^2
-    feq = W[:, None, None] * rho[None] * (
-        1.0 + 3.0 * cu + 4.5 * cu ** 2 - 1.5 * usqr[None]
-    )
+    rho = np.asarray(rho, dtype=float)
+    ux, uy = np.asarray(u, dtype=float)
+
+    # Opposite directions share c_i.u up to its sign, so each pair is built
+    # once as an even part +/- an odd part:
+    #   f_i, f_opp = w rho (1 - 1.5 |u|^2 + 4.5 (c.u)^2)  +/-  w rho 3 (c.u)
+    base = 1.0 - 1.5 * (ux * ux + uy * uy)
+    rho_axial, rho_diag = W[1] * rho, W[5] * rho
+    feq = np.empty((NQ,) + ux.shape)
+    feq[0] = W[0] * rho * base
+    for i, cu, w_rho in (
+        (1, ux, rho_axial),
+        (2, uy, rho_axial),
+        (5, ux + uy, rho_diag),
+        (8, ux - uy, rho_diag),
+    ):
+        even = 4.5 * cu
+        even *= cu
+        even += base
+        even *= w_rho
+        odd = 3.0 * cu
+        odd *= w_rho
+        np.add(even, odd, out=feq[i])
+        np.subtract(even, odd, out=feq[OPP[i]])
     return feq

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from lbm import LatticeBoltzmann, cylinder_mask
-from lbm.lattice import equilibrium
+from lbm.lattice import C, equilibrium
 
 
 def test_tau_must_be_above_half():
@@ -28,6 +28,18 @@ def test_macroscopic_inverts_equilibrium():
     rho_out, u_out = sim.macroscopic()
     assert np.allclose(rho_out, rho)
     assert np.allclose(u_out, u)
+
+
+def test_streaming_shifts_each_population_along_its_velocity():
+    # With a huge tau the collision does nothing, so one step is pure streaming.
+    nx, ny = 5, 4
+    for i in range(9):
+        for x, y in [(2, 1), (0, 0), (nx - 1, ny - 1)]:    # interior, corners
+            sim = LatticeBoltzmann(nx, ny, tau=1e12)
+            sim.f[i, x, y] += 0.5
+            expected = np.roll(sim.f[i], tuple(C[i]), axis=(0, 1))
+            sim.step()
+            assert np.allclose(sim.f[i], expected, atol=1e-10)
 
 
 def test_cylinder_flow_runs_and_stays_finite():

@@ -50,6 +50,20 @@ def test_equilibrium_recovers_density_and_momentum():
     assert np.allclose(momentum, rho[None] * u)
 
 
+def test_equilibrium_matches_textbook_formula():
+    # f_i = w_i rho [1 + 3 (c_i.u) + 4.5 (c_i.u)^2 - 1.5 |u|^2], per direction.
+    rng = np.random.default_rng(2)
+    rho = 1.0 + 0.05 * rng.standard_normal((5, 6))
+    u = 0.05 * rng.standard_normal((2, 5, 6))
+    feq = equilibrium(rho, u)
+    for i in range(9):
+        cu = C[i, 0] * u[0] + C[i, 1] * u[1]
+        expected = W[i] * rho * (
+            1.0 + 3.0 * cu + 4.5 * cu ** 2 - 1.5 * (u[0] ** 2 + u[1] ** 2)
+        )
+        assert np.allclose(feq[i], expected, rtol=1e-14, atol=0.0)
+
+
 def test_equilibrium_is_non_negative_for_small_mach():
     rho = np.ones((4, 4))
     u = np.zeros((2, 4, 4))
