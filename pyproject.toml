@@ -27,7 +27,7 @@ dependencies = [
 test = ["pytest>=7.0"]
 
 [project.urls]
-Repository = "https://github.com/wei-chen-7/orbital-mechanics"
+Repository = "https://github.com/Wei-Chen-7/lattice-boltzmann"
 
 [tool.setuptools]
 packages = ["lbm"]

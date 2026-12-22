@@ -148,8 +148,8 @@ frequency — the classic signature of alternating vortices:
 ## Installation
 
 ```bash
-git clone https://github.com/wei-chen-7/orbital-mechanics.git
-cd orbital-mechanics
+git clone https://github.com/Wei-Chen-7/lattice-boltzmann.git
+cd lattice-boltzmann
 pip install -r requirements.txt      # numpy, matplotlib, pillow, pytest
 # or:  pip install -e .
 ```
