@@ -134,16 +134,28 @@ class LatticeBoltzmann:
         the physical fluid velocity.
 
         With an inlet/outlet, the populations entering through the first and
-        last columns are only filled in during :meth:`step`, so between steps
-        the values in those two columns are not meaningful.  The ``(rho, u)``
-        returned by :meth:`step` are correct everywhere.
+        last columns are only filled in during :meth:`step`.  They are filled in
+        on a copy here, so this returns what the next :meth:`step` would.
         """
         f = self.f
+        if self.inlet_outlet:
+            f = f.copy()
+            f[LEFT, -1, :] = f[LEFT, -2, :]
+        return self._moments(f)
+
+    def _moments(self, f):
+        """``rho`` and ``u`` of ``f``, whose outflow column is already filled."""
         rho = f.sum(axis=0)
         u = (_C_ROWS @ f.reshape(NQ, -1)).reshape(2, self.nx, self.ny)
         if self.has_force:
             u += 0.5 * self.force[:, None, None]
         u /= rho
+        # Inlet: prescribe velocity, recover density from Zou/He.
+        if self.inlet_outlet:
+            u[:, 0, :] = self.inlet_u
+            rho[0, :] = (1.0 / (1.0 - u[0, 0, :])) * (
+                f[CENTER_X, 0, :].sum(axis=0) + 2.0 * f[LEFT, 0, :].sum(axis=0)
+            )
         return rho, u
 
     # ------------------------------------------------------------------ #
@@ -178,27 +190,20 @@ class LatticeBoltzmann:
         if self.inlet_outlet:
             f[LEFT, -1, :] = f[LEFT, -2, :]
 
-        # 2. Macroscopic moments (with half-force correction).
-        rho, u = self.macroscopic()
+        # 2. Macroscopic moments (half-force correction, prescribed inlet).
+        rho, u = self._moments(f)
 
-        # 3. Inlet: prescribe velocity, recover density from Zou/He.
-        if self.inlet_outlet:
-            u[:, 0, :] = self.inlet_u
-            rho[0, :] = (1.0 / (1.0 - u[0, 0, :])) * (
-                f[CENTER_X, 0, :].sum(axis=0) + 2.0 * f[LEFT, 0, :].sum(axis=0)
-            )
-
-        # 4. Equilibrium.
+        # 3. Equilibrium.
         feq = equilibrium(rho, u)
 
-        # 5. Inlet: fill the unknown (right-going) populations.  Zou/He as a
+        # 4. Inlet: fill the unknown (right-going) populations.  Zou/He as a
         #    non-equilibrium bounce-back keeps it simple and vectorised.
         if self.inlet_outlet:
             f[RIGHT, 0, :] = (
                 feq[RIGHT, 0, :] + f[OPP[RIGHT], 0, :] - feq[OPP[RIGHT], 0, :]
             )
 
-        # 6. BGK collision (+ Guo forcing): fout = f - omega * (f - feq), reusing
+        # 5. BGK collision (+ Guo forcing): fout = f - omega * (f - feq), reusing
         #    the memory of feq, which is not needed any more.
         fout = np.subtract(f, feq, out=feq)
         fout *= self.omega
@@ -206,7 +211,7 @@ class LatticeBoltzmann:
         if self.has_force:
             fout += self._guo_source(u)
 
-        # 7. Bounce-back on the solid nodes (no-slip walls / obstacle).
+        # 6. Bounce-back on the solid nodes (no-slip walls / obstacle).
         if self.has_solid:
             # Momentum-exchange force on the obstacle, from the post-collision
             # populations heading into the wall: F = sum_i 2 c_i fout_i(x_f).
@@ -220,7 +225,7 @@ class LatticeBoltzmann:
             nodes = np.flatnonzero(self.solid)
             fout.reshape(NQ, -1)[:, nodes] = f.reshape(NQ, -1)[:, nodes][OPP]
 
-        # 8. Streaming: shift each population along its velocity.
+        # 7. Streaming: shift each population along its velocity.
         fnew = np.empty_like(fout)
         for dst, src in _STREAM:
             fnew[dst] = fout[src]

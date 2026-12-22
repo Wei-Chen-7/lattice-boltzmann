@@ -95,3 +95,16 @@ def test_drag_coefficient_is_physically_reasonable():
     assert 1.5 < cd < 4.0          # textbook ~2, plus confinement
     assert abs(cl) < 0.05          # symmetric flow -> negligible lift
     assert sim.force_on_solid[0] > 0   # drag points downstream
+
+
+def test_macroscopic_agrees_with_the_next_step_at_the_inlet_and_outlet():
+    solid = cylinder_mask(60, 30, 15, 15, 4.0)
+    sim = LatticeBoltzmann(60, 30, 0.6, solid=solid, inlet_velocity=(0.05, 0.0))
+    sim.run(300)
+    before = sim.f.copy()
+    rho, u = sim.macroscopic()
+    assert np.array_equal(sim.f, before)               # reading changes nothing
+    rho_next, u_next = sim.step()
+    assert np.allclose(rho, rho_next, rtol=0, atol=1e-14)
+    assert np.allclose(u, u_next, rtol=0, atol=1e-14)
+    assert np.allclose(u[0, 0], 0.05)
